@@ -1,90 +1,51 @@
-from src.api.hh_api import HeadHunterAPI
-from src.database.db_creator import DBCreator
-from src.database.db_manager import DBManager
-from config.config import DB_NAME, EMPLOYERS_IDS
+from db.create_db import create_database
+from db.create_db import create_tables
+from db.db_manager import DBManager
+from services.data_loader import load_data
+
+# список компаний для загрузки (их hh_id)
+COMPANIES = [
+    1740,  # Яндекс
+    3529,  # Сбер
+    78638,  # Тинькофф
+    4181,  # Газпром нефть
+    1122462,  # VK
+    941555,  # Ozon
+    3776,  # Ростелеком
+    84585,  # Альфа-Банк
+    39305,  # МТС
+    15478,  # Лаборатория Касперского
+]
 
 
-def main():
-    # Создание базы данных и таблиц
-    db_creator = DBCreator()
-    db_creator.create_database(DB_NAME)
-    db_creator.create_tables()
-    db_creator.close()
+def main() -> None:
+    print("Создание базы данных и таблиц...")
+    create_database()
+    create_tables()
 
-    # Получение данных с hh.ru
-    hh_api = HeadHunterAPI()
-    employers = hh_api.get_employers_data(EMPLOYERS_IDS)
+    print("Загрузка данных с hh.ru...")
+    load_data(COMPANIES)
 
-    # Заполнение базы данных
-    db_manager = DBManager(DB_NAME)
+    db = DBManager()
 
-    # Вставка данных о работодателях
-    for employer in employers:
-        db_manager.cur.execute(
-            "INSERT INTO employers VALUES (%s, %s, %s, %s) ON CONFLICT (id) DO NOTHING",
-            (employer.id, employer.name, employer.url, employer.description)
-        )
+    print("\n=== Компании и количество вакансий ===")
+    for name, count in db.get_companies_and_vacancies_count():
+        print(f"{name}: {count}")
 
-        # Вставка вакансий
-        for vacancy in employer.vacancies:
-            db_manager.cur.execute(
-                """INSERT INTO vacancies 
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s) 
-                ON CONFLICT (id) DO NOTHING""",
-                (vacancy.id, vacancy.name, vacancy.salary_from,
-                 vacancy.salary_to, vacancy.currency, vacancy.url,
-                 vacancy.employer_id, vacancy.description)
-            )
+    print("\n=== Все вакансии ===")
+    for row in db.get_all_vacancies()[:10]:  # первые 10 для примера
+        print(row)
 
-    db_manager.conn.commit()
+    avg_salary = db.get_avg_salary()
+    print(f"\nСредняя зарплата по вакансиям: {avg_salary:.2f}")
 
-    # Взаимодействие с пользователем
-    while True:
-        print("\nВыберите действие:")
-        print("1. Получить список компаний и количество вакансий")
-        print("2. Получить список всех вакансий")
-        print("3. Получить среднюю зарплату по вакансиям")
-        print("4. Получить список вакансий с зарплатой выше средней")
-        print("5. Поиск вакансий по ключевому слову")
-        print("0. Выход")
+    print("\n=== Вакансии с зарплатой выше средней ===")
+    for row in db.get_vacancies_with_higher_salary()[:10]:
+        print(row)
 
-        choice = input("> ")
-
-        if choice == "1":
-            companies = db_manager.get_companies_and_vacancies_count()
-            for company in companies:
-                print(f"{company['company']}: {company['vacancies_count']} вакансий")
-
-        elif choice == "2":
-            vacancies = db_manager.get_all_vacancies()
-            for vacancy in vacancies:
-                print(f"{vacancy['company']}: {vacancy['vacancy']}")
-                print(f"Зарплата: {vacancy['salary']}")
-                print(f"Ссылка: {vacancy['url']}\n")
-
-        elif choice == "3":
-            avg_salary = db_manager.get_avg_salary()
-            print(f"Средняя зарплата: {avg_salary}")
-
-        elif choice == "4":
-            vacancies = db_manager.get_vacancies_with_higher_salary()
-            for vacancy in vacancies:
-                print(f"{vacancy['company']}: {vacancy['vacancy']}")
-                print(f"Зарплата: {vacancy['salary']}")
-                print(f"Ссылка: {vacancy['url']}\n")
-
-        elif choice == "5":
-            keyword = input("Введите ключевое слово для поиска: ")
-            vacancies = db_manager.get_vacancies_with_keyword(keyword)
-            for vacancy in vacancies:
-                print(f"{vacancy['company']}: {vacancy['vacancy']}")
-                print(f"Зарплата: {vacancy['salary']}")
-                print(f"Ссылка: {vacancy['url']}\n")
-
-        elif choice == "0":
-            break
-
-    db_manager.close()
+    print("\n=== Вакансии по ключевому слову 'Python' ===")
+    for row in db.get_vacancies_with_keyword("Python")[:10]:
+        print(row)
 
 
 if __name__ == "__main__":
